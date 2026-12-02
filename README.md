@@ -66,10 +66,12 @@ const client = new HewSandboxClient({
 });
 ```
 
-The `success` / `stdout` / `stderr` / `exit_code` fields mirror
-`@hew-lang/playground-client`'s `RunResponse`, so a UI can treat remote and
-local execution uniformly. A program that exits with a nonzero status has
-`success: false`, including when a shutdown deadline expires.
+A browser run succeeds when the VM completes and the program exits
+with status zero. A shutdown deadline raises a nonzero exit status and
+returns its report in `stderr`. The hosted HTTP API reports a completed
+process as `success: true` even when it exits unsuccessfully. When displaying
+a hosted run, check both `success` and `exit_code`. An omitted exit code on
+a successful hosted run represents zero.
 `formatRuntimeFailure(result)` displays its stderr and any additional VM
 failure details. `status`, `trace`, and `state` expose the VM outcome, full
 deterministic trace and playground view model.
