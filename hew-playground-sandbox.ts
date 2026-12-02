@@ -98,6 +98,7 @@ export interface SandboxTraceFinalState {
   exit_code: number | null;
   stdout: string[];
   stderr: string[];
+  runtime_failures?: { message: string }[];
   diagnostics: unknown[];
   sandbox_rejections: SandboxRejection[];
 }
@@ -191,6 +192,29 @@ export class PlaygroundSandboxError extends Error {
   }
 }
 
+/** Present the program's stderr and any additional failure details the VM recorded. */
+export function formatRuntimeFailure(
+  result: Pick<SandboxRunResult, 'status' | 'stderr' | 'exit_code' | 'trace'>,
+): string {
+  const messages = [result.stderr.trimEnd()].filter(Boolean);
+  const stderrLines = result.stderr.trimEnd().split('\n');
+  for (const failure of result.trace?.final_state.runtime_failures ?? []) {
+    const message = failure.message.trim();
+    if (message && !stderrLines.some((line) => line === message || line.endsWith(`: ${message}`))) {
+      messages.push(message);
+    }
+  }
+  if (messages.length) return [...new Set(messages)].join('\n');
+
+  if (result.status === 'budget_exhausted') {
+    return 'Execution reached the local sandbox step limit. Check for an infinite loop or reduce the amount of work.';
+  }
+  if (result.status === 'trap') return 'The program trapped during execution.';
+  if (result.status === 'panic') return 'The program panicked during execution.';
+  if (result.exit_code !== null && result.exit_code !== 0) return `Program exited with status ${result.exit_code}.`;
+  return 'The program could not complete.';
+}
+
 export class HewSandboxClient {
   private readonly compiler: SandboxCompiler;
   private readonly interpreter: SandboxInterpreter;
@@ -232,7 +256,7 @@ export class HewSandboxClient {
     const final = trace.final_state;
 
     return {
-      success: trace.result === 'ok',
+      success: trace.result === 'ok' && final.exit_code === 0,
       stdout: (final?.stdout ?? []).join(''),
       stderr: (final?.stderr ?? []).join(''),
       exit_code: final?.exit_code ?? null,
@@ -292,11 +316,7 @@ export async function loadPublishedSandbox(options: SandboxLoadOptions = {}): Pr
     'runBytecode',
     '@hew-lang/sandbox-vm',
   );
-  const bridges = {
-    codecBridge: wasmModule.executeCodec,
-    calendarBridge: wasmModule.executeCalendar,
-    regexBridge: wasmModule.compileSandboxRegex,
-  };
+  const bridges = vmModule.bridgesFromWasmModule(wasmModule);
   const buildPlaygroundState = optionalExport<SandboxInterpreter['buildPlaygroundState']>(
     vmModule,
     'buildPlaygroundState',

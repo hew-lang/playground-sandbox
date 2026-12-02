@@ -68,8 +68,11 @@ const client = new HewSandboxClient({
 
 The `success` / `stdout` / `stderr` / `exit_code` fields mirror
 `@hew-lang/playground-client`'s `RunResponse`, so a UI can treat remote and
-local execution uniformly. `status`, `trace`, and `state` are sandbox-only
-extensions (the full deterministic trace and the playground view model).
+local execution uniformly. A program that exits with a nonzero status has
+`success: false`, including when a shutdown deadline expires.
+`formatRuntimeFailure(result)` displays its stderr and any additional VM
+failure details. `status`, `trace`, and `state` expose the VM outcome, full
+deterministic trace and playground view model.
 
 `run()` awaits the interpreter before reading the trace or building UI state.
 Injected interpreters may return a trace or a Promise; both use that single

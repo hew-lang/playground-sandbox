@@ -5,6 +5,7 @@ import manifest from './package.json' with { type: 'json' };
 import {
   HewSandboxClient,
   createHewSandboxClient,
+  formatRuntimeFailure,
   isNativeOnlyRefusal,
   loadPublishedSandbox,
 } from './dist/hew-playground-sandbox.js';
@@ -266,6 +267,43 @@ fn main() {
   assert.deepEqual(result.sandbox_rejections, result.trace.final_state.sandbox_rejections);
 });
 
+test('nonzero exits and expired shutdown deadlines report unsuccessful runs', async () => {
+  const client = new HewSandboxClient(await loadPublishedSandbox());
+  const explicitExit = await client.run('fn main() { exit(17); }');
+  assert.equal(explicitExit.status, 'ok');
+  assert.equal(explicitExit.success, false);
+  assert.equal(explicitExit.exit_code, 17);
+  assert.equal(explicitExit.stderr, '');
+
+  const deadline = await client.run(`
+actor Sleeper {
+    receive fn nap() { sleep(10s); }
+}
+fn main() {
+    let sleeper = spawn Sleeper;
+    let _ = mailbox(sleeper).nap();
+    sleep(1s);
+    println("closing");
+    shutdown(within: 2s);
+}`);
+  assert.equal(deadline.success, false);
+  assert.equal(deadline.exit_code, 1);
+  assert.equal(deadline.stdout, 'closing\n');
+  assert.match(deadline.stderr, /shutdown deadline/);
+  assert.equal(deadline.diagnostics.length, 0);
+});
+
+test('runtime failure output reports panic details once and retains distinct trap details', async () => {
+  const client = new HewSandboxClient(await loadPublishedSandbox());
+  const panic = await client.run('fn main() { panic("custom panic detail"); }');
+  assert.equal(formatRuntimeFailure(panic), panic.stderr.trimEnd());
+  assert.match(panic.stderr, /custom panic detail/);
+
+  const trap = await client.run('fn main() { let zero = 0; println(1 / zero); }');
+  assert.match(formatRuntimeFailure(trap), /DivideByZero/);
+  assert.match(formatRuntimeFailure(trap), /divide by zero/);
+});
+
 test('published VM preserves panic, trap, and step-budget results without remote fallback', async () => {
   const client = new HewSandboxClient(await loadPublishedSandbox());
   for (const [source, status, trapKind] of [
@@ -346,6 +384,26 @@ test('run waits for host completion before reading the trace or building state',
   assert.equal(stateBuilt, true);
 });
 
+
+test('published engines execute Unicode, hashing and URL operations in the sandbox', async () => {
+  const client = new HewSandboxClient(await loadPublishedSandbox());
+  const result = await client.run(`
+import std.crypto.hash;
+import std.net.url;
+
+fn main() {
+    assert('ǆ'.to_title() == 'ǅ');
+    let digest = hash.sha256("Hew".to_bytes());
+    println(digest.len());
+    let endpoint = url.parse("https://example.com/api").expect("valid URL");
+    println(endpoint.host());
+    endpoint.close();
+}
+`);
+  assert.equal(result.status, 'ok', JSON.stringify(result));
+  assert.equal(result.stdout, '32\nexample.com\n');
+  assert.equal(result.exit_code, 0);
+});
 
 test('published sandbox uses the compiler codec bridge for generic wire values', async () => {
   const client = new HewSandboxClient(await loadPublishedSandbox());
