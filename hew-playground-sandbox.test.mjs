@@ -385,6 +385,19 @@ test('run waits for host completion before reading the trace or building state',
 });
 
 
+test('published engines evaluate untyped arithmetic in its float context', async () => {
+  const client = new HewSandboxClient(await loadPublishedSandbox());
+  const result = await client.run(`
+fn main() {
+    let half: f64 = 7 / 2;
+    assert(half == 3.5);
+    println("ok");
+}
+`);
+  assert.equal(result.success, true, JSON.stringify(result));
+  assert.equal(result.stdout, 'ok\n');
+});
+
 test('published engines execute Unicode, hashing and URL operations in the sandbox', async () => {
   const client = new HewSandboxClient(await loadPublishedSandbox());
   const result = await client.run(`
