@@ -238,7 +238,8 @@ test('published compiler retains related definition notes and actionable suggest
   const client = new HewSandboxClient(await loadPublishedSandbox());
   const duplicate = await client.run('fn same() {} fn same() {} fn main() {}');
   assert.equal(duplicate.status, 'compile_error');
-  const definition = duplicate.diagnostics.find((diagnostic) => diagnostic.kind === 'DuplicateDefinition');
+  const definition = duplicate.diagnostics.find((diagnostic) => diagnostic.kind === 'E_DUPLICATE_DEFINITION');
+  assert.equal(definition.channel, 'user');
   assert.equal(definition.notes[0].message, 'previous definition here');
   assert.deepEqual(definition.notes[0].span, { start: 0, end: 13 });
   const immutable = await client.run('fn main() { let text = "hello"; text = "again"; }');
