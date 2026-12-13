@@ -45,6 +45,7 @@ export interface SandboxDiagnosticNote {
 /** Mirror of `hew-wasm`'s `Diagnostic`. */
 export interface SandboxDiagnostic {
   severity: string;
+  channel: string;
   phase: string;
   message: string;
   span: SandboxDiagnosticSpan;
