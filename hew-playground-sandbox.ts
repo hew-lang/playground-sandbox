@@ -3,15 +3,14 @@
  *
  * Local / in-browser execution client for Hew. It is the complement to
  * `@hew-lang/playground-client`, which runs code remotely over HTTP: this
- * package executes Hew entirely on the client, deterministically, with no
- * server.
+ * package executes Hew on the client. Runs are deterministic by default.
  *
  * It is the *glue* between two upstream artifacts from the `hew-lang/hew`
  * monorepo:
  *   - `@hew-lang/wasm` — the wasm compiler. `compileToSandboxBytecode`
  *     checks and lowers source through the native compiler semantics to verified
  *     SIR, then emits a package for the sandbox VM.
- *   - `@hew-lang/sandbox-vm` — the deterministic TypeScript interpreter.
+ *   - `@hew-lang/sandbox-vm` — the TypeScript interpreter.
  *     `runBytecode` executes a package into a `SandboxTrace`, and
  *     `buildPlaygroundState` shapes that trace for a playground UI.
  *
@@ -108,6 +107,8 @@ export interface SandboxTraceFinalState {
 export interface SandboxTrace {
   schema_version: 'hew.sandbox.trace.v0';
   trace_id: string;
+  /** Live execution omits the history needed for replay. */
+  replay?: { replayable?: false };
   result: SandboxRuntimeStatus;
   final_state: SandboxTraceFinalState;
 }
@@ -126,6 +127,8 @@ export interface SandboxRunOptions {
   stepBudget?: number;
   /** Deterministic PRNG seed forwarded to the interpreter replay config. */
   seed?: number;
+  /** Read host time and entropy without recording a replay. Incompatible with a seed. */
+  live?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -143,6 +146,7 @@ export interface SandboxCompiler {
 /** Port for `@hew-lang/sandbox-vm`'s interpreter surface. */
 export interface SandboxInterpreter {
   runBytecode(pkg: SandboxBytecodePackage, options?: Record<string, unknown>): SandboxTrace | Promise<SandboxTrace>;
+  runForResult?(pkg: SandboxBytecodePackage, options: Record<string, unknown>): SandboxTrace | Promise<SandboxTrace>;
   buildPlaygroundState?(trace: SandboxTrace): PlaygroundState;
 }
 
@@ -250,10 +254,17 @@ export class HewSandboxClient {
       };
     }
 
-    const trace = await this.interpreter.runBytecode(compiled.bytecode, toInterpreterOptions(options));
-    const state = this.interpreter.buildPlaygroundState
-      ? this.interpreter.buildPlaygroundState(trace)
-      : null;
+    const runOptions = toInterpreterOptions(options);
+    let trace: SandboxTrace;
+    if (options.live === true) {
+      if (!this.interpreter.runForResult) {
+        throw new PlaygroundSandboxError('live_unavailable', 'Live execution requires an interpreter with runForResult.');
+      }
+      trace = await this.interpreter.runForResult(compiled.bytecode, { ...runOptions, live: true });
+    } else {
+      trace = await this.interpreter.runBytecode(compiled.bytecode, runOptions);
+    }
+    const state = options.live === true ? null : this.interpreter.buildPlaygroundState?.(trace) ?? null;
     const final = trace.final_state;
 
     return {
@@ -297,7 +308,7 @@ export interface SandboxLoadOptions {
 
 export async function loadPublishedSandbox(options: SandboxLoadOptions = {}): Promise<{
   compiler: SandboxCompiler;
-  interpreter: Pick<SandboxInterpreter, 'buildPlaygroundState'> & Pick<typeof import('@hew-lang/sandbox-vm'), 'runBytecode'>;
+  interpreter: Pick<SandboxInterpreter, 'buildPlaygroundState'> & Pick<typeof import('@hew-lang/sandbox-vm'), 'runBytecode' | 'runForResult'>;
   /**
    * The installed `@hew-lang/wasm` package version, best-effort. Used
    * to report `compiler_version` on results that carry no bytecode package
@@ -331,6 +342,7 @@ export async function loadPublishedSandbox(options: SandboxLoadOptions = {}): Pr
     },
     interpreter: {
       runBytecode: (pkg, runOptions) => runBytecode(pkg, { ...runOptions, ...bridges }),
+      runForResult: (pkg, runOptions, budget) => vmModule.runForResult(pkg, { ...runOptions, ...bridges }, budget),
       ...(buildPlaygroundState ? { buildPlaygroundState } : {}),
     },
     compilerVersion: await readCompilerVersion(),
