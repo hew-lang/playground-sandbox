@@ -354,6 +354,35 @@ fn main() {
 });
 
 
+test('live runs use host entropy without recording a replay or changing the next run', async () => {
+  const client = new HewSandboxClient(await loadPublishedSandbox());
+  const source = 'import std.uuid; fn main() { println(uuid.v4()); }';
+  const live = await client.run(source, { live: true });
+  assert.equal(live.success, true, JSON.stringify(live.diagnostics));
+  assert.match(live.stdout, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\n$/);
+  assert.equal(live.trace.replay.replayable, false);
+  assert.deepEqual(live.trace.replay.inputs, []);
+  assert.deepEqual(live.trace.events, []);
+  assert.equal(live.state, null);
+  for (const options of [{}, { live: false }, { live: true, seed: 1 }]) {
+    const refused = await client.run(source, options);
+    assert.equal(refused.status, 'sandbox_rejected');
+    assert.equal(refused.stdout, '');
+  }
+  const replay = await client.run('fn main() { println(7); }', { seed: 7 });
+  assert.equal(replay.stdout, '7\n');
+  assert.equal(replay.trace.replay.seed, 7);
+  assert.ok(replay.state);
+});
+
+test('a custom interpreter must explicitly support live runs', async () => {
+  const client = new HewSandboxClient({
+    compiler: { compileToSandboxBytecode: () => ({ diagnostics: [], bytecode: bytecode() }) },
+    interpreter: { runBytecode: () => assert.fail('unexpected replay') },
+  });
+  await assert.rejects(client.run('fn main() {}', { live: true }), { code: 'live_unavailable' });
+});
+
 test('run waits for host completion before reading the trace or building state', async () => {
   let complete;
   const pending = new Promise((resolve) => { complete = resolve; });

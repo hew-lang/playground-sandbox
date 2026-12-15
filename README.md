@@ -3,7 +3,7 @@
 Local / in-browser execution client for Hew. It is the complement to
 [`@hew-lang/playground-client`](https://github.com/hew-lang/playground-client):
 where that package runs code **remotely over HTTP**, this one executes Hew
-**entirely on the client**, deterministically, with no server.
+**entirely on the client**. Runs are deterministic by default.
 
 ```
                  ┌─────────────────────────────┐
@@ -28,7 +28,7 @@ This package is the **glue** between two upstream artifacts from the
 | Upstream | Role | Published as |
 | --- | --- | --- |
 | `hew-wasm` | Wasm compiler: native front end and verified SIR lowering, emits `hew.sandbox.bytecode.v1` | `@hew-lang/wasm` |
-| `hew-sandbox-vm` | deterministic TS interpreter: `runBytecode` + `buildPlaygroundState` | `@hew-lang/sandbox-vm` |
+| `hew-sandbox-vm` | TypeScript interpreter for replay and live execution | `@hew-lang/sandbox-vm` |
 
 Inject `compiler` and `interpreter` implementations yourself, or call
 `loadPublishedSandbox()` to dynamically import and initialize the published
@@ -74,7 +74,24 @@ a hosted run, check both `success` and `exit_code`. An omitted exit code on
 a successful hosted run represents zero.
 `formatRuntimeFailure(result)` displays its stderr and any additional VM
 failure details. `status`, `trace`, and `state` expose the VM outcome, full
-deterministic trace and playground view model.
+deterministic trace and playground view model for a replay.
+
+## Use the current time or fresh randomness
+
+Opt into a live run for a program that uses the host clock or Web Crypto.
+
+```ts
+const result = await client.run(
+  'import std.uuid; fn main() { println(uuid.v4()); }',
+  { live: true },
+);
+console.log(result.stdout);
+```
+
+A live run returns output with `trace.replay.replayable` set to `false` and
+`state` set to `null`. It records no execution history or entropy draws.
+Omit `seed` for live runs. An injected interpreter must provide `runForResult`.
+The next call to `run` uses deterministic execution unless you opt in again.
 
 `run()` awaits the interpreter before reading the trace or building UI state.
 Injected interpreters may return a trace or a Promise; both use that single

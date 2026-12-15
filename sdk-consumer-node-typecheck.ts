@@ -42,3 +42,8 @@ const interpreter: SandboxInterpreter = {
 const client = new HewSandboxClient({ compiler, interpreter, profile: 'sandbox-vm-export' });
 
 await client.run('fn main() {}', { seed: 1 });
+
+async function runLive(client: HewSandboxClient) {
+  const live = await client.run('import std.uuid; fn main() { println(uuid.v4()); }', { live: true });
+  return live.trace?.replay?.replayable === false;
+}
